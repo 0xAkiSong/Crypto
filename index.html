@@ -1,0 +1,191 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bitcoin Pyramid Trading Calculator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center">
+  <div class="max-w-4xl mx-auto p-6 bg-white rounded-lg shadow-lg">
+    <h1 class="text-2xl font-bold mb-6 text-center">Bitcoin Pyramid Trading Calculator</h1>
+    
+    <!-- Input Form -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+      <div>
+        <label class="block text-sm font-medium text-gray-700">Trade Type</label>
+        <div class="mt-1 flex space-x-4">
+          <label>
+            <input type="radio" name="tradeType" value="long" checked class="mr-2" onchange="updateTradeType(this.value)">
+            Long (做多)
+          </label>
+          <label>
+            <input type="radio" name="tradeType" value="short" class="mr-2" onchange="updateTradeType(this.value)">
+            Short (做空)
+          </label>
+        </div>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700">Risk Value ($)</label>
+        <input type="number" id="risk" value="5000" class="mt-1 block w-full border border-gray-300 rounded-md p-2" min="0">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700">Price Range (%)</label>
+        <input type="number" id="range" value="1" class="mt-1 block w-full border border-gray-300 rounded-md p-2" min="0" step="0.1">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700">Initial Price ($)</label>
+        <input type="number" id="initialPrice" value="100000" class="mt-1 block w-full border border-gray-300 rounded-md p-2" min="0">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700">Total Quantity (BTC)</label>
+        <input type="number" id="totalQuantity" value="50" class="mt-1 block w-full border border-gray-300 rounded-md p-2" min="0">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700">Number of Steps</label>
+        <input type="number" id="steps" value="3" class="mt-1 block w-full border border-gray-300 rounded-md p-2" min="2" step="1">
+      </div>
+    </div>
+    <button onclick="calculatePyramid()" class="w-full bg-blue-600 text-white font-semibold py-2 px-4 rounded-md hover:bg-blue-700">
+      Calculate
+    </button>
+    
+    <!-- Results Table -->
+    <div id="results" class="mt-6 hidden">
+      <h2 class="text-xl font-semibold mb-4">Results</h2>
+      <table class="w-full border-collapse">
+        <thead>
+          <tr class="bg-gray-200">
+            <th class="border p-2">Step</th>
+            <th class="border p-2">Quantity (BTC)</th>
+            <th class="border p-2">Price ($)</th>
+            <th class="border p-2">Total Quantity (BTC)</th>
+            <th class="border p-2">Total Investment ($)</th>
+            <th class="border p-2">Average Cost ($)</th>
+            <th class="border p-2">Stop Price ($)</th>
+          </tr>
+        </thead>
+        <tbody id="resultsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    let tradeType = 'long';
+
+    function updateTradeType(value) {
+      tradeType = value;
+    }
+
+    function calculatePyramid() {
+      const risk = parseFloat(document.getElementById('risk').value);
+      const range = parseFloat(document.getElementById('range').value);
+      const initialPrice = parseFloat(document.getElementById('initialPrice').value);
+      const totalQuantity = parseFloat(document.getElementById('totalQuantity').value);
+      const steps = parseInt(document.getElementById('steps').value);
+
+      // Validate inputs
+      if (isNaN(risk) || isNaN(range) || isNaN(initialPrice) || isNaN(totalQuantity) || isNaN(steps) ||
+          risk <= 0 || range < 0 || initialPrice <= 0 || totalQuantity <= 0 || steps < 2) {
+        alert('Please enter valid positive numbers for all inputs (Steps >= 2).');
+        return;
+      }
+
+      // Generate pyramid quantities (increasing sequence)
+      const baseQuantities = Array.from({ length: steps }, (_, i) => 1 + i * 5); // Example: [1, 6, 11, ...]
+      const baseTotal = baseQuantities.reduce((sum, q) => sum + q, 0);
+      const scale = totalQuantity / baseTotal;
+      const quantities = baseQuantities.map(q => q * scale);
+
+      // Price steps (evenly distributed in range)
+      const priceSteps = Array.from({ length: steps }, (_, i) => {
+        const fraction = i / (steps - 1);
+        return tradeType === 'long'
+          ? initialPrice * (1 + (range / 100) * fraction)
+          : initialPrice * (1 - (range / 100) * fraction);
+      });
+
+      let totalInvestment = 0;
+      let totalQuantitySoFar = 0;
+      const results = [];
+
+      // Calculate each step
+      quantities.forEach((quantity, index) => {
+        totalQuantitySoFar += quantity;
+        totalInvestment += quantity * priceSteps[index];
+        const avgCost = totalInvestment / totalQuantitySoFar;
+        const stopDistance = risk / totalQuantitySoFar;
+        const stopPrice = tradeType === 'long' ? avgCost - stopDistance : avgCost + stopDistance;
+
+        results.push({
+          step: index + 1,
+          quantity: quantity.toFixed(2),
+          price: priceSteps[index].toFixed(2),
+          totalQuantity: totalQuantitySoFar.toFixed(2),
+          totalInvestment: totalInvestment.toFixed(2),
+          avgCost: avgCost.toFixed(2),
+          stopPrice: stopPrice.toFixed(2)
+        });
+      });
+
+      // Render results
+      const resultsBody = document.getElementById('resultsBody');
+      resultsBody.innerHTML = '';
+      results.forEach(result => {
+        const row = document.createElement('tr');
+        row.innerHTML = `
+          <td class="border p-2">${result.step}</td>
+          <td class="border p-2">${result.quantity}</td>
+          <td class="border p-2">${result.price}</td>
+          <td class="border p-2">${result.totalQuantity}</td>
+          <td class="border p-2">${result.totalInvestment}</td>
+          <td class="border p-2">${result.avgCost}</td>
+          <td class="border p-2 text-red-600">${result.stopPrice}</td>
+        `;
+        resultsBody.appendChild(row);
+      });
+
+      document.getElementById('results').classList.remove('hidden');
+    }
+  </script>
+</body>
+</html>
